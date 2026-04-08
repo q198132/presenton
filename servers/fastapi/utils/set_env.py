@@ -124,3 +124,11 @@ def set_codex_account_id_env(value: str):
 
 def set_codex_model_env(value: str):
     os.environ["CODEX_MODEL"] = value
+
+
+def set_seed_key_env(value: str):
+    os.environ["SEED_KEY"] = value
+
+
+def set_dashscope_api_key_env(value: str):
+    os.environ["DASHSCOPE_API_KEY"] = value

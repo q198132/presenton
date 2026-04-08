@@ -23,6 +23,7 @@ import { Theme } from "../services/api/types";
 const PresentationPage = ({ presentation_id }: { presentation_id: string }) => {
   const pathname = usePathname();
   const [contentLoading, setContentLoading] = useState(true);
+  const [loadedTheme, setLoadedTheme] = useState<Theme | null>(null);
 
   const dispatch = useDispatch();
   const { presentationData } = useSelector(
@@ -53,10 +54,12 @@ const PresentationPage = ({ presentation_id }: { presentation_id: string }) => {
     try {
       const data = await DashboardApi.getPresentation(presentation_id);
       dispatch(setPresentationData(data));
-      setContentLoading(false);
+      // 先应用主题，再允许渲染，避免 Puppeteer 截取到未样式化的内容
       if (data?.theme) {
-        applyTheme(data.theme);
+        setLoadedTheme(data.theme);
+        await applyTheme(data.theme);
       }
+      setContentLoading(false);
     } catch (error) {
       setError(true);
       toast.error("Failed to load presentation");
@@ -92,13 +95,15 @@ const PresentationPage = ({ presentation_id }: { presentation_id: string }) => {
     Object.entries(cssVariables).forEach(([key, value]) => {
       element.style.setProperty(key, value)
     })
-    useFontLoader({ [theme.data.fonts.textFont.name]: theme.data.fonts.textFont.url })
+    await useFontLoader({ [theme.data.fonts.textFont.name]: theme.data.fonts.url })
 
     // Apply fonts to preview container
     element.style.setProperty('font-family', `"${theme.data.fonts.textFont.name}"`)
     element.style.setProperty('--heading-font-family', `"${theme.data.fonts.textFont.name}"`)
     element.style.setProperty('--body-font-family', `"${theme.data.fonts.textFont.name}"`)
-    // Update the Presentation content with theme
+    
+    // 等待字体加载完成
+    await document.fonts.ready;
   }
 
 
@@ -159,7 +164,7 @@ const PresentationPage = ({ presentation_id }: { presentation_id: string }) => {
                   presentationData.slides.map((slide: any, index: number) => (
                     // [data-speaker-note] is used to extract the speaker note from the slide for export to pptx
                     <div key={index} className="w-full" data-speaker-note={slide.speaker_note}>
-                      <V1ContentRender slide={slide} isEditMode={true} theme={null}
+                      <V1ContentRender slide={slide} isEditMode={true} theme={loadedTheme}
                       />
                     </div>
                   ))}

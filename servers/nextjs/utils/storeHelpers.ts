@@ -102,6 +102,16 @@ export const getLLMConfigValidationError = (
           return "ComfyUI server URL is required.";
         }
         break;
+      case "seedream":
+        if (!isProvided(llmConfig.SEED_KEY)) {
+          return "火山引擎 SEED_KEY is required for Seedream 5.0.";
+        }
+        break;
+      case "z-image-turbo":
+        if (!isProvided(llmConfig.DASHSCOPE_API_KEY)) {
+          return "阿里云 DASHSCOPE_API_KEY is required for Z-Image Turbo.";
+        }
+        break;
       default:
         return "Select a valid image provider.";
     }

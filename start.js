@@ -57,6 +57,15 @@ const setupNodeModules = () => {
 
 process.env.USER_CONFIG_PATH = userConfigPath;
 
+const hasConfiguredValue = (value) =>
+  value !== undefined &&
+  value !== null &&
+  !(typeof value === "string" && value.trim() === "");
+
+// 运行时修改后的 userConfig 应优先于镜像内置环境，避免重启后被覆盖回默认值。
+const preferExistingConfig = (existingValue, envValue) =>
+  hasConfiguredValue(existingValue) ? existingValue : envValue;
+
 //? UserConfig is only setup if API Keys can be changed
 const setupUserConfigFromEnv = () => {
   let existingConfig = {};
@@ -69,41 +78,108 @@ const setupUserConfigFromEnv = () => {
     existingConfig.LLM = undefined;
   }
 
+  const customLlmUrlFromEnv = process.env.CUSTOM_LLM_URL || process.env.LLM_BASE_URL;
+  const customLlmApiKeyFromEnv =
+    process.env.CUSTOM_LLM_API_KEY ||
+    process.env.LLM_API_KEY ||
+    process.env.OPENAI_API_KEY;
+  const customModelFromEnv = process.env.CUSTOM_MODEL || process.env.LLM_MODEL_NAME;
+
   const userConfig = {
-    LLM: process.env.LLM || existingConfig.LLM,
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY || existingConfig.OPENAI_API_KEY,
-    OPENAI_MODEL: process.env.OPENAI_MODEL || existingConfig.OPENAI_MODEL,
-    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY || existingConfig.GOOGLE_API_KEY,
-    GOOGLE_MODEL: process.env.GOOGLE_MODEL || existingConfig.GOOGLE_MODEL,
-    OLLAMA_URL: process.env.OLLAMA_URL || existingConfig.OLLAMA_URL,
-    OLLAMA_MODEL: process.env.OLLAMA_MODEL || existingConfig.OLLAMA_MODEL,
-    ANTHROPIC_API_KEY:
-      process.env.ANTHROPIC_API_KEY || existingConfig.ANTHROPIC_API_KEY,
-    ANTHROPIC_MODEL:
-      process.env.ANTHROPIC_MODEL || existingConfig.ANTHROPIC_MODEL,
-    CUSTOM_LLM_URL: process.env.CUSTOM_LLM_URL || existingConfig.CUSTOM_LLM_URL,
-    CUSTOM_LLM_API_KEY:
-      process.env.CUSTOM_LLM_API_KEY || existingConfig.CUSTOM_LLM_API_KEY,
-    CUSTOM_MODEL: process.env.CUSTOM_MODEL || existingConfig.CUSTOM_MODEL,
-    PEXELS_API_KEY: process.env.PEXELS_API_KEY || existingConfig.PEXELS_API_KEY,
-    PIXABAY_API_KEY:
-      process.env.PIXABAY_API_KEY || existingConfig.PIXABAY_API_KEY,
-    IMAGE_PROVIDER: process.env.IMAGE_PROVIDER || existingConfig.IMAGE_PROVIDER,
-    TOOL_CALLS: process.env.TOOL_CALLS || existingConfig.TOOL_CALLS,
-    DISABLE_THINKING:
-      process.env.DISABLE_THINKING || existingConfig.DISABLE_THINKING,
-    EXTENDED_REASONING:
-      process.env.EXTENDED_REASONING || existingConfig.EXTENDED_REASONING,
-    WEB_GROUNDING: process.env.WEB_GROUNDING || existingConfig.WEB_GROUNDING,
-    USE_CUSTOM_URL: process.env.USE_CUSTOM_URL || existingConfig.USE_CUSTOM_URL,
-    COMFYUI_URL: process.env.COMFYUI_URL || existingConfig.COMFYUI_URL,
-    COMFYUI_WORKFLOW:
-      process.env.COMFYUI_WORKFLOW || existingConfig.COMFYUI_WORKFLOW,
-    DALL_E_3_QUALITY:
-      process.env.DALL_E_3_QUALITY || existingConfig.DALL_E_3_QUALITY,
-    GPT_IMAGE_1_5_QUALITY:
-      process.env.GPT_IMAGE_1_5_QUALITY || existingConfig.GPT_IMAGE_1_5_QUALITY,
-    CODEX_MODEL: process.env.CODEX_MODEL || existingConfig.CODEX_MODEL,
+    LLM: preferExistingConfig(existingConfig.LLM, process.env.LLM),
+    OPENAI_API_KEY: preferExistingConfig(
+      existingConfig.OPENAI_API_KEY,
+      process.env.OPENAI_API_KEY
+    ),
+    OPENAI_MODEL: preferExistingConfig(
+      existingConfig.OPENAI_MODEL,
+      process.env.OPENAI_MODEL
+    ),
+    GOOGLE_API_KEY: preferExistingConfig(
+      existingConfig.GOOGLE_API_KEY,
+      process.env.GOOGLE_API_KEY
+    ),
+    GOOGLE_MODEL: preferExistingConfig(
+      existingConfig.GOOGLE_MODEL,
+      process.env.GOOGLE_MODEL
+    ),
+    OLLAMA_URL: preferExistingConfig(
+      existingConfig.OLLAMA_URL,
+      process.env.OLLAMA_URL
+    ),
+    OLLAMA_MODEL: preferExistingConfig(
+      existingConfig.OLLAMA_MODEL,
+      process.env.OLLAMA_MODEL
+    ),
+    ANTHROPIC_API_KEY: preferExistingConfig(
+      existingConfig.ANTHROPIC_API_KEY,
+      process.env.ANTHROPIC_API_KEY
+    ),
+    ANTHROPIC_MODEL: preferExistingConfig(
+      existingConfig.ANTHROPIC_MODEL,
+      process.env.ANTHROPIC_MODEL
+    ),
+    CUSTOM_LLM_URL: preferExistingConfig(
+      existingConfig.CUSTOM_LLM_URL,
+      customLlmUrlFromEnv
+    ),
+    CUSTOM_LLM_API_KEY: preferExistingConfig(
+      existingConfig.CUSTOM_LLM_API_KEY,
+      customLlmApiKeyFromEnv
+    ),
+    CUSTOM_MODEL: preferExistingConfig(
+      existingConfig.CUSTOM_MODEL,
+      customModelFromEnv
+    ),
+    PEXELS_API_KEY: preferExistingConfig(
+      existingConfig.PEXELS_API_KEY,
+      process.env.PEXELS_API_KEY
+    ),
+    PIXABAY_API_KEY: preferExistingConfig(
+      existingConfig.PIXABAY_API_KEY,
+      process.env.PIXABAY_API_KEY
+    ),
+    IMAGE_PROVIDER: preferExistingConfig(
+      existingConfig.IMAGE_PROVIDER,
+      process.env.IMAGE_PROVIDER
+    ),
+    TOOL_CALLS: preferExistingConfig(
+      existingConfig.TOOL_CALLS,
+      process.env.TOOL_CALLS
+    ),
+    DISABLE_THINKING: preferExistingConfig(
+      existingConfig.DISABLE_THINKING,
+      process.env.DISABLE_THINKING
+    ),
+    EXTENDED_REASONING: preferExistingConfig(
+      existingConfig.EXTENDED_REASONING,
+      process.env.EXTENDED_REASONING
+    ),
+    WEB_GROUNDING: preferExistingConfig(
+      existingConfig.WEB_GROUNDING,
+      process.env.WEB_GROUNDING
+    ),
+    USE_CUSTOM_URL: preferExistingConfig(
+      existingConfig.USE_CUSTOM_URL,
+      process.env.USE_CUSTOM_URL
+    ),
+    COMFYUI_URL: preferExistingConfig(
+      existingConfig.COMFYUI_URL,
+      process.env.COMFYUI_URL
+    ),
+    COMFYUI_WORKFLOW: preferExistingConfig(
+      existingConfig.COMFYUI_WORKFLOW,
+      process.env.COMFYUI_WORKFLOW
+    ),
+    DALL_E_3_QUALITY: preferExistingConfig(
+      existingConfig.DALL_E_3_QUALITY,
+      process.env.DALL_E_3_QUALITY
+    ),
+    GPT_IMAGE_1_5_QUALITY: preferExistingConfig(
+      existingConfig.GPT_IMAGE_1_5_QUALITY,
+      process.env.GPT_IMAGE_1_5_QUALITY
+    ),
+    CODEX_MODEL: preferExistingConfig(existingConfig.CODEX_MODEL, process.env.CODEX_MODEL),
     CODEX_ACCESS_TOKEN: existingConfig.CODEX_ACCESS_TOKEN,
     CODEX_REFRESH_TOKEN: existingConfig.CODEX_REFRESH_TOKEN,
     CODEX_TOKEN_EXPIRES: existingConfig.CODEX_TOKEN_EXPIRES,
@@ -117,6 +193,7 @@ const startServers = async () => {
   const fastApiProcess = spawn(
     "python",
     [
+      "-u",
       "server.py",
       "--port",
       fastapiPort.toString(),
@@ -149,11 +226,10 @@ const startServers = async () => {
   });
 
   const nextjsProcess = spawn(
-    "npm",
+    "npx",
     [
-      "run",
+      "next",
       isDev ? "dev" : "start",
-      "--",
       "-H",
       "127.0.0.1",
       "-p",
@@ -212,9 +288,10 @@ const startNginx = () => {
 };
 
 const main = async () => {
-  if (isDev) {
-    await setupNodeModules();
-  }
+  // 跳过开发模式下的 npm install，因为 Dockerfile 已经安装好了
+  // if (isDev) {
+  //   await setupNodeModules();
+  // }
 
   if (canChangeKeys) {
     setupUserConfigFromEnv();

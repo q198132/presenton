@@ -156,7 +156,7 @@ async function postProcessSlidesAttributes(
         const screenshotPath = await screenshotElement(element, screenshotsDir);
         element.imageSrc = screenshotPath;
         element.should_screenshot = false;
-        element.objectFit = "cover";
+        element.objectFit = "contain";
         element.element = undefined;
       }
     }
@@ -247,7 +247,7 @@ const convertSvgToPng = async (element_attibutes: ElementAttributes) => {
   const pngBuffer = await sharp(svgBuffer)
     .resize(
       Math.round(element_attibutes.position!.width!),
-      Math.round(element_attibutes.position!.height!)
+      Math.round(element_attibutes.position!.height!), { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }
     )
     .toFormat("png")
     .toBuffer();
@@ -488,10 +488,20 @@ async function getAllChildElementsAttributes({
         const zIndexB = b.attributes.zIndex || 0;
 
         if (zIndexA === zIndexB) {
+          if (a.depth === b.depth) {
+            const topA = a.attributes.position?.top || 0;
+            const topB = b.attributes.position?.top || 0;
+            if (Math.abs(topA - topB) > 5) {
+              return topA - topB;
+            }
+            const leftA = a.attributes.position?.left || 0;
+            const leftB = b.attributes.position?.left || 0;
+            return leftA - leftB;
+          }
           return a.depth - b.depth;
         }
 
-        return zIndexB - zIndexA;
+        return zIndexA - zIndexB;
       })
       .map(({ attributes }) => {
         if (
@@ -1044,12 +1054,12 @@ async function getElementAttributes(
     }
 
     function parseShape(el: Element, borderRadiusValue: number[] | undefined) {
-      if (el.tagName.toLowerCase() === "img") {
-        return borderRadiusValue &&
-          borderRadiusValue.length === 4 &&
-          borderRadiusValue.every((radius: number) => radius === 50)
-          ? "circle"
-          : "rectangle";
+      if (borderRadiusValue && borderRadiusValue.length === 4) {
+        const rect = el.getBoundingClientRect();
+        const minDim = Math.min(rect.width, rect.height);
+        if (minDim > 0 && borderRadiusValue.every((r) => r >= minDim * 0.45)) {
+          return "circle";
+        }
       }
       return undefined;
     }

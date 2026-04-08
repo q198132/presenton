@@ -31,6 +31,8 @@ class UserConfig(BaseModel):
     IMAGE_PROVIDER: Optional[str] = None
     PEXELS_API_KEY: Optional[str] = None
     PIXABAY_API_KEY: Optional[str] = None
+    SEED_KEY: Optional[str] = None  # 火山引擎 Seedream
+    DASHSCOPE_API_KEY: Optional[str] = None  # 阿里 z-image-turbo（复用之前的 key）
 
     # ComfyUI
     COMFYUI_URL: Optional[str] = None

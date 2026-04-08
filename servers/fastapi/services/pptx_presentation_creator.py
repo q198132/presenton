@@ -18,6 +18,7 @@ from pptx.oxml.xmlchemy import OxmlElement
 
 from pptx.util import Pt
 from pptx.dml.color import RGBColor
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
 
 from models.pptx_models import (
     PptxAutoShapeBoxModel,
@@ -311,6 +312,8 @@ class PptxPresentationCreator:
         )
         connector_shape.line.width = Pt(connector_model.thickness)
         connector_shape.line.color.rgb = RGBColor.from_string(connector_model.color)
+        # 虚线样式支持
+        self._apply_dash_style(connector_shape, connector_model.dash_style)
         self.set_fill_opacity(connector_shape, connector_model.opacity)
 
     def add_picture(self, slide: Slide, picture_model: PptxPictureBoxModel):
@@ -473,6 +476,22 @@ class PptxPresentationCreator:
             shape.line.fill.fore_color.rgb = RGBColor.from_string(stroke.color)
             shape.line.width = Pt(stroke.thickness)
             self.set_fill_opacity(shape.line.fill, stroke.opacity)
+            # 虚线样式支持
+            self._apply_dash_style(shape, stroke.dash_style)
+
+    @staticmethod
+    def _apply_dash_style(shape, dash_style: Optional[str]):
+        """将 dash_style 字符串映射为 python-pptx MSO_LINE_DASH_STYLE"""
+        if not dash_style:
+            return
+        style_map = {
+            'dash': MSO_LINE_DASH_STYLE.DASH,
+            'dot': MSO_LINE_DASH_STYLE.ROUND_DOT,
+            'dash_dot': MSO_LINE_DASH_STYLE.DASH_DOT,
+        }
+        mso_style = style_map.get(dash_style)
+        if mso_style:
+            shape.line.dash_style = mso_style
 
     def apply_shadow_to_shape(
         self, shape: Shape, shadow: Optional[PptxShadowModel] = None

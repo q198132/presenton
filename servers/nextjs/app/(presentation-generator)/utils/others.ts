@@ -103,6 +103,13 @@ export function sanitizeFilename(input: string | null | undefined, replacement =
   if (sanitized.length === 0) {
     sanitized = 'file';
   }
+
+  // Linux 文件名限制 255 字节（非字符数），中文等 UTF-8 字符可能占用 3 字节
+  // 截断到 80 个字符（足够容纳中文标题，且远低于 255 字节限制）
+  if (sanitized.length > 80) {
+    sanitized = sanitized.substring(0, 80);
+  }
+
   // Note: We don't apply MAX_FILENAME_LENGTH to full paths as they can be longer than 255 chars
   // Individual filename components should still be reasonable length
 

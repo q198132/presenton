@@ -39,37 +39,120 @@ export async function POST(req: NextRequest) {
     timeout: 300000,
   });
 
-  await page.waitForFunction('() => document.readyState === "complete"');
+  // 等待 React 渲染完成且有 slides
+  await page.waitForFunction(
+    `
+    () => {
+      const slides = document.querySelectorAll('[data-speaker-note]');
+      return slides.length > 0;
+    }
+    `,
+    { timeout: 30000 }
+  );
 
+  // 等待主题 CSS 变量被应用到 presentation-slides-wrapper
+  await page.waitForFunction(
+    `
+    () => {
+      const el = document.getElementById('presentation-slides-wrapper');
+      if (!el) return false;
+      const style = window.getComputedStyle(el);
+      const primaryColor = style.getPropertyValue('--graph-0');
+      return primaryColor && primaryColor.trim().length > 0;
+    }
+    `,
+    { timeout: 30000 }
+  );
+
+  // 额外等待确保 React 组件已使用 CSS 变量重新渲染
+  // 问题：CSS 变量设置了，但组件还没重新渲染
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+
+  // 等待所有图片加载完成
   try {
     await page.waitForFunction(
       `
       () => {
-        const allElements = document.querySelectorAll('*');
-        let loadedElements = 0;
-        let totalElements = allElements.length;
-        
-        for (let el of allElements) {
-            const style = window.getComputedStyle(el);
-            const isVisible = style.display !== 'none' && 
-                            style.visibility !== 'hidden' && 
-                            style.opacity !== '0';
-            
-            if (isVisible && el.offsetWidth > 0 && el.offsetHeight > 0) {
-                loadedElements++;
-            }
-        }
-        
-        return (loadedElements / totalElements) >= 0.99;
+        const images = Array.from(document.querySelectorAll('img'));
+        if (images.length === 0) return true;
+        return images.every(img => img.complete && img.naturalWidth > 0);
       }
       `,
-      { timeout: 300000 }
+      { timeout: 15000 }
     );
-
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   } catch (error) {
-    console.log("Warning: Some content may not have loaded completely:", error);
+    console.log("Warning: Some images may not have loaded:", error);
   }
+
+  // 等待字体加载完成
+  try {
+    await page.evaluate(() => document.fonts.ready);
+  } catch (error) {
+    console.log("Warning: Fonts may not have loaded:", error);
+  }
+
+  // 轮询等待样式传播 - 检查 slide 内元素实际计算颜色不是默认黑色
+  // 问题：Puppeteer 在 React 完全渲染并应用主题前就截图了
+  const maxRetries = 30;
+  let themedContentLoaded = false;
+  for (let i = 0; i < maxRetries; i++) {
+    const result = await page.evaluate(() => {
+      const wrapper = document.getElementById('presentation-slides-wrapper');
+      const slides = document.querySelectorAll('[data-speaker-note]');
+      
+      // 检查 wrapper 的 CSS 变量
+      let graph0 = 'not found';
+      if (wrapper) {
+        const style = window.getComputedStyle(wrapper);
+        graph0 = style.getPropertyValue('--graph-0');
+      }
+      
+      // 检查第一个 slide 的颜色 - 检查标题和装饰元素
+      let hasColor = false;
+      if (slides.length > 0) {
+        const firstSlide = slides[0];
+        // 检查标题元素
+        const headings = firstSlide.querySelectorAll('h1, h2, h3');
+        for (const h of headings) {
+          const style = window.getComputedStyle(h);
+          const color = style.color;
+          // 如果颜色不是黑色，说明主题已应用
+          if (color && color !== 'rgb(0, 0, 0)' && color !== 'rgba(0, 0, 0, 1)') {
+            hasColor = true;
+            break;
+          }
+        }
+        // 也检查装饰元素（如左侧边框）
+        if (!hasColor) {
+          const decorations = firstSlide.querySelectorAll('[style*="background"]');
+          for (const d of decorations) {
+            const style = window.getComputedStyle(d);
+            const bg = style.backgroundColor;
+            if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+              hasColor = true;
+              break;
+            }
+          }
+        }
+      }
+      
+      return { graph0, hasColor, slidesCount: slides.length };
+    });
+    
+    console.log(`PDF Export Poll ${i}:`, JSON.stringify(result));
+    
+    if (result.hasColor && result.graph0 !== 'not found') {
+      themedContentLoaded = true;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  if (!themedContentLoaded) {
+    console.log("Warning: Themed content may not have loaded after polling");
+  }
+
+  // 额外等待确保 CSS 变量完全传播到所有元素，并且 React 完成重新渲染
+  await new Promise((resolve) => setTimeout(resolve, 5000));
 
   const pdfBuffer = await page.pdf({
     width: "1280px",

@@ -27,6 +27,8 @@ export interface LLMConfig {
   IMAGE_PROVIDER?: string;
   PEXELS_API_KEY?: string;
   PIXABAY_API_KEY?: string;
+  SEED_KEY?: string;  // 火山引擎 Seedream
+  DASHSCOPE_API_KEY?: string;  // 阿里 z-image-turbo
 
   // ComfyUI
   COMFYUI_URL?: string;

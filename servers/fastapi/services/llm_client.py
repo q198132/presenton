@@ -80,10 +80,10 @@ class LLMClient:
         self._client = self._get_client()
         self.tool_calls_handler = LLMToolCallsHandler(self)
 
-    # ? Use tool calls
+    # ? Use tool calls - CUSTOM provider (DashScope Qwen) uses tool calls for better structured output
     def use_tool_calls_for_structured_output(self) -> bool:
-        if self.llm_provider != LLMProvider.CUSTOM:
-            return False
+        if self.llm_provider == LLMProvider.CUSTOM:
+            return True
         return parse_bool_or_none(get_tool_calls_env()) or False
 
     # ? Web Grounding
@@ -718,6 +718,14 @@ class LLMClient:
                     strict=strict,
                 )
             )
+
+        # DashScope Qwen 要求 json_object 模式下 messages 必须包含 "json" 关键词
+        # 在 system prompt 开头添加提示（仅首次调用）
+        if depth == 0 and self.llm_provider == LLMProvider.CUSTOM:
+            messages = [
+                LLMSystemMessage(content="Please output valid JSON format response."),
+                *messages,
+            ]
 
         response = await client.chat.completions.create(
             model=model,
@@ -1645,6 +1653,14 @@ class LLMClient:
                 )
             )
 
+        # DashScope Qwen 要求 json_object 模式下 messages 必须包含 "json" 关键词
+        # 在 system prompt 开头添加提示（仅首次调用）
+        if depth == 0 and self.llm_provider == LLMProvider.CUSTOM:
+            messages = [
+                LLMSystemMessage(content="Please output valid JSON format response."),
+                *messages,
+            ]
+
         tool_calls: List[LLMToolCall] = []
         current_index = 0
         current_id = None
@@ -1728,6 +1744,24 @@ class LLMClient:
                     ),
                 )
             )
+
+        # DashScope Qwen 流式 tool_calls 可能不返回完整 arguments
+        # 如果流结束后没有拿到 ResponseSchema，用非流式重新获取
+        if not has_response_schema_tool_call and self.llm_provider == LLMProvider.CUSTOM:
+            result = await self._generate_openai_structured(
+                model=model,
+                messages=messages,
+                response_format=response_schema,
+                strict=strict,
+                max_tokens=max_tokens,
+                tools=all_tools,
+                extra_body=extra_body,
+                depth=depth,
+            )
+            if result:
+                import json
+                yield json.dumps(result)
+            return
 
         if tool_calls and not has_response_schema_tool_call:
             tool_call_messages = await self.tool_calls_handler.handle_tool_calls_openai(

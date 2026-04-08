@@ -38,6 +38,14 @@ def is_comfyui_selected() -> bool:
     return ImageProvider.COMFYUI == get_selected_image_provider()
 
 
+def is_seedream_selected() -> bool:
+    return ImageProvider.SEEDREAM == get_selected_image_provider()
+
+
+def is_z_image_selected() -> bool:
+    return ImageProvider.Z_IMAGE == get_selected_image_provider()
+
+
 def get_selected_image_provider() -> ImageProvider | None:
     """
     Get the selected image provider from environment variables.

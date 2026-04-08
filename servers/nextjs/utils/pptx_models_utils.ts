@@ -52,6 +52,17 @@ function convertLineHeightToRelative(lineHeight?: number, fontSize?: number): nu
   return calculatedLineHeight - 0.3
 }
 
+// CSS border-style 转 PPTX dash_style
+function convertBorderStyleToDashStyle(borderStyle?: string): 'solid' | 'dash' | 'dot' | 'dash_dot' | undefined {
+  if (!borderStyle) return undefined;
+  switch (borderStyle) {
+    case 'dashed': return 'dash';
+    case 'dotted': return 'dot';
+    case 'double': return 'dash_dot';
+    default: return undefined;
+  }
+}
+
 export function convertElementAttributesToPptxSlides(
   slidesAttributes: SlideAttributesResult[]
 ): PptxSlideModel[] {
@@ -100,14 +111,25 @@ function convertElementToPptxShape(
     return convertToConnector(element);
   }
 
+  // 纯线条元素：有 border（尤其是 dashed/dotted）、无文本、高度很小（<= 5px）的元素视为分隔线
+  const isThinLine = element.position?.height !== undefined && element.position.height <= 5;
+  const hasBorderOnly = element.border?.color && !element.background?.color && !element.innerText?.trim();
+  if (isThinLine && hasBorderOnly) {
+    return convertToConnector(element);
+  }
+
   return convertToAutoShapeBox(element);
 }
 
 function convertToTextBox(element: ElementAttributes): PptxTextBoxModel {
+  // 为文本框宽度增加 8px 缓冲，补偿 PPTX 渲染引擎与浏览器的字体宽度差异
+  // 避免标题最后一个字符被折到下一行
+  const rawWidth = element.position?.width ?? 0;
+  const widthBuffer = 8;
   const position: PptxPositionModel = {
     left: Math.round(element.position?.left ?? 0),
     top: Math.round(element.position?.top ?? 0),
-    width: Math.round(element.position?.width ?? 0),
+    width: Math.round(rawWidth + widthBuffer),
     height: Math.round(element.position?.height ?? 0)
   };
 
@@ -116,21 +138,45 @@ function convertToTextBox(element: ElementAttributes): PptxTextBoxModel {
     opacity: element.background.opacity ?? 1.0
   } : undefined;
 
-  const font: PptxFontModel | undefined = element.font ? {
-    name: element.font.name ?? "Inter",
-    size: Math.round(element.font.size ?? 16),
-    font_weight: element.font.weight ?? 400,
-    italic: element.font.italic ?? false,
-    color: element.font.color ?? "000000"
-  } : undefined;
+  // 多段落支持：当 mergedParagraphs 存在时，为每个段落生成独立的 PptxParagraphModel
+  // 这解决了粗体标题和普通正文合并后丢失各自字体格式的问题
+  let paragraphs: PptxParagraphModel[];
 
-  const paragraph: PptxParagraphModel = {
-    spacing: undefined,
-    alignment: convertTextAlignToPptxAlignment(element.textAlign),
-    font,
-    line_height: convertLineHeightToRelative(element.lineHeight, element.font?.size),
-    text: element.innerText
-  };
+  if (element.mergedParagraphs && element.mergedParagraphs.length > 0) {
+    paragraphs = element.mergedParagraphs.map((mp) => {
+      const mpFont: PptxFontModel | undefined = mp.font ? {
+        name: mp.font.name ?? "Inter",
+        size: Math.round(mp.font.size ?? 16),
+        font_weight: mp.font.weight ?? 400,
+        italic: mp.font.italic ?? false,
+        color: mp.font.color ?? "000000"
+      } : undefined;
+
+      return {
+        spacing: undefined,
+        alignment: convertTextAlignToPptxAlignment(mp.textAlign),
+        font: mpFont,
+        line_height: convertLineHeightToRelative(mp.lineHeight, mp.font?.size),
+        text: mp.text
+      };
+    });
+  } else {
+    const font: PptxFontModel | undefined = element.font ? {
+      name: element.font.name ?? "Inter",
+      size: Math.round(element.font.size ?? 16),
+      font_weight: element.font.weight ?? 400,
+      italic: element.font.italic ?? false,
+      color: element.font.color ?? "000000"
+    } : undefined;
+
+    paragraphs = [{
+      spacing: undefined,
+      alignment: convertTextAlignToPptxAlignment(element.textAlign),
+      font,
+      line_height: convertLineHeightToRelative(element.lineHeight, element.font?.size),
+      text: element.innerText
+    }];
+  }
 
   return {
     shape_type: "textbox",
@@ -138,7 +184,7 @@ function convertToTextBox(element: ElementAttributes): PptxTextBoxModel {
     fill,
     position,
     text_wrap: element.textWrap ?? true,
-    paragraphs: [paragraph]
+    paragraphs
   };
 }
 
@@ -157,7 +203,8 @@ function convertToAutoShapeBox(element: ElementAttributes): PptxAutoShapeBoxMode
   const stroke: PptxStrokeModel | undefined = element.border?.color ? {
     color: element.border.color,
     thickness: element.border.width ?? 1,
-    opacity: element.border.opacity ?? 1.0
+    opacity: element.border.opacity ?? 1.0,
+    dash_style: convertBorderStyleToDashStyle(element.border.style)
   } : undefined;
 
   const shadow: PptxShadowModel | undefined = element.shadow?.color ? {
@@ -250,6 +297,7 @@ function convertToConnector(element: ElementAttributes): PptxConnectorModel {
     position,
     thickness: element.border?.width ?? 0.5,
     color: element.border?.color || element.background?.color || '000000',
-    opacity: element.border?.opacity ?? 1.0
+    opacity: element.border?.opacity ?? 1.0,
+    dash_style: convertBorderStyleToDashStyle(element.border?.style)
   };
 }

@@ -151,3 +151,13 @@ async def check_llm_and_image_provider_api_or_model_availability():
             workflow_json = get_comfyui_workflow_env()
             if not workflow_json:
                 raise Exception("COMFYUI_WORKFLOW must be provided")
+
+        elif selected_image_provider == ImageProvider.SEEDREAM:
+            seed_key = get_seed_key_env()
+            if not seed_key:
+                raise Exception("SEED_KEY must be provided")
+
+        elif selected_image_provider == ImageProvider.Z_IMAGE:
+            dashscope_key = get_dashscope_api_key_env()
+            if not dashscope_key:
+                raise Exception("DASHSCOPE_API_KEY must be provided")

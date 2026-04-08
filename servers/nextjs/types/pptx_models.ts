@@ -243,6 +243,7 @@ export interface PptxStrokeModel {
   color: string;
   thickness: number;
   opacity: number;
+  dash_style?: 'solid' | 'dash' | 'dot' | 'dash_dot';
 }
 
 export interface PptxShadowModel {
@@ -322,6 +323,7 @@ export interface PptxConnectorModel extends PptxShapeModel {
   thickness: number;
   color: string;
   opacity: number;
+  dash_style?: 'solid' | 'dash' | 'dot' | 'dash_dot';
 }
 
 export interface PptxSlideModel {

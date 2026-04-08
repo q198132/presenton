@@ -25,6 +25,8 @@ from utils.image_provider import (
     is_nanobanana_pro_selected,
     is_dalle3_selected,
     is_comfyui_selected,
+    is_seedream_selected,
+    is_z_image_selected,
 )
 import uuid
 
@@ -53,6 +55,10 @@ class ImageGenerationService:
             return self.generate_image_openai_gpt_image_1_5
         elif is_comfyui_selected():
             return self.generate_image_comfyui
+        elif is_seedream_selected():
+            return self.generate_image_seedream
+        elif is_z_image_selected():
+            return self.generate_image_z_image
         return None
 
     def is_stock_provider_selected(self):
@@ -413,3 +419,138 @@ class ImageGenerationService:
                         raise Exception(f"Failed to download image: {response.status}")
 
         raise Exception("No images found in ComfyUI outputs")
+
+    async def generate_image_seedream(
+        self, prompt: str, output_directory: str
+    ) -> str:
+        """
+        火山引擎 Seedream 5.0 图片生成
+        API: https://ark.cn-beijing.volces.com/api/v3/images/generations
+        """
+        from utils.get_env import get_seed_key_env
+
+        api_key = get_seed_key_env()
+        if not api_key:
+            raise ValueError("SEED_KEY not configured")
+
+        async with aiohttp.ClientSession() as session:
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            }
+            payload = {
+                "model": "doubao-seedream-5-0-260128",
+                "prompt": prompt,
+                "sequential_image_generation": "disabled",
+                "response_format": "url",
+                "size": "2K",
+                "watermark": False,
+            }
+
+            async with session.post(
+                "https://ark.cn-beijing.volces.com/api/v3/images/generations",
+                headers=headers,
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=120),
+            ) as response:
+                if response.status != 200:
+                    error_text = await response.text()
+                    raise Exception(
+                        f"Seedream API error ({response.status}): {error_text}"
+                    )
+
+                result = await response.json()
+                # Seedream 返回 {"data": [{"url": "..."}]}
+                if "data" not in result or not result["data"]:
+                    raise Exception("No image data in Seedream response")
+
+                image_url = result["data"][0]["url"]
+
+                # 下载图片到本地
+                async with session.get(
+                    image_url, timeout=aiohttp.ClientTimeout(total=60)
+                ) as img_response:
+                    if img_response.status != 200:
+                        raise Exception("Failed to download Seedream image")
+
+                    image_data = await img_response.read()
+                    image_path = os.path.join(
+                        output_directory, f"{uuid.uuid4()}.png"
+                    )
+                    with open(image_path, "wb") as f:
+                        f.write(image_data)
+
+                    return image_path
+
+    async def generate_image_z_image(
+        self, prompt: str, output_directory: str
+    ) -> str:
+        """
+        阿里 z-image-turbo 图片生成
+        API: https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation
+        """
+        from utils.get_env import get_dashscope_api_key_env
+
+        api_key = get_dashscope_api_key_env()
+        if not api_key:
+            raise ValueError("DASHSCOPE_API_KEY not configured")
+
+        async with aiohttp.ClientSession() as session:
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            }
+            payload = {
+                "model": "z-image-turbo",
+                "input": {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [{"text": prompt}],
+                        }
+                    ]
+                },
+                "parameters": {
+                    "prompt_extend": False,
+                    "size": "1120*1440",
+                },
+            }
+
+            async with session.post(
+                "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+                headers=headers,
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=120),
+            ) as response:
+                if response.status != 200:
+                    error_text = await response.text()
+                    raise Exception(
+                        f"Z-Image API error ({response.status}): {error_text}"
+                    )
+
+                result = await response.json()
+                # 阿里返回格式: {"output": {"results": [{"url": "..."}]}}
+                if (
+                    "output" not in result
+                    or "results" not in result.get("output", {})
+                    or not result["output"]["results"]
+                ):
+                    raise Exception("No image data in Z-Image response")
+
+                image_url = result["output"]["results"][0]["url"]
+
+                # 下载图片到本地
+                async with session.get(
+                    image_url, timeout=aiohttp.ClientTimeout(total=60)
+                ) as img_response:
+                    if img_response.status != 200:
+                        raise Exception("Failed to download Z-Image image")
+
+                    image_data = await img_response.read()
+                    image_path = os.path.join(
+                        output_directory, f"{uuid.uuid4()}.png"
+                    )
+                    with open(image_path, "wb") as f:
+                        f.write(image_data)
+
+                    return image_path

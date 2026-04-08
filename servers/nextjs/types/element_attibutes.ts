@@ -14,6 +14,7 @@ export interface ElementAttributes {
     color?: string;
     width?: number;
     opacity?: number;
+    style?: 'solid' | 'dashed' | 'dotted' | 'double' | 'none';
   };
   shadow?: {
     offset?: [number, number];
@@ -73,6 +74,19 @@ export interface ElementAttributes {
     sepia?: number;
     opacity?: number;
   };
+  // 合并多个不同字体的文本元素时，保留每个段落的独立字体信息
+  mergedParagraphs?: {
+    text: string;
+    font?: {
+      name?: string;
+      size?: number;
+      weight?: number;
+      color?: string;
+      italic?: boolean;
+    };
+    textAlign?: 'left' | 'center' | 'right' | 'justify';
+    lineHeight?: number;
+  }[];
 }
 
 export interface SlideAttributesResult {

@@ -90,6 +90,24 @@ export const IMAGE_PROVIDERS: Record<string, ImageProviderOption> = {
     apiKeyField: "COMFYUI_URL",
     apiKeyFieldLabel: "ComfyUI Server URL",
   },
+  seedream: {
+    value: "seedream",
+    label: "Seedream 5.0",
+    description: "火山引擎 Doubao Seedream 5.0 图像生成",
+    icon: "/icons/seedream.svg",
+    requiresApiKey: true,
+    apiKeyField: "SEED_KEY",
+    apiKeyFieldLabel: "火山引擎 SEED_KEY",
+  },
+  "z-image-turbo": {
+    value: "z-image-turbo",
+    label: "Z-Image Turbo",
+    description: "阿里通义 z-image-turbo 图像生成",
+    icon: "/icons/z-image.svg",
+    requiresApiKey: true,
+    apiKeyField: "DASHSCOPE_API_KEY",
+    apiKeyFieldLabel: "阿里云 DASHSCOPE_API_KEY",
+  },
 };
 
 export const LLM_PROVIDERS: Record<string, LLMProviderOption> = {

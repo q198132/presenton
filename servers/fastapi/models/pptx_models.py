@@ -70,6 +70,7 @@ class PptxStrokeModel(BaseModel):
     color: str
     thickness: float
     opacity: float = 1.0
+    dash_style: Optional[str] = None  # solid/dash/dot/dash_dot
 
 
 class PptxShadowModel(BaseModel):
@@ -152,6 +153,7 @@ class PptxConnectorModel(PptxShapeModel):
     thickness: float = 0.5
     color: str = "000000"
     opacity: float = 1.0
+    dash_style: Optional[str] = None  # solid/dash/dot/dash_dot
 
 
 class PptxSlideModel(BaseModel):

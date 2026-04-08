@@ -1,0 +1,88 @@
+FROM python:3.11-slim-bookworm
+
+RUN apt-get update && apt-get install -y \
+    nginx \
+    curl \
+    libreoffice \
+    fontconfig \
+    chromium \
+    zstd && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+    apt-get update && \
+    apt-get install -y nodejs && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+ENV APP_DATA_DIRECTORY=/app_data \
+    TEMP_DIRECTORY=/tmp/presenton \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
+    LLM=custom \
+    LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
+    LLM_API_KEY=sk-8d5b80ea4ced4030a60024d9fd6f8ca2 \
+    LLM_MODEL_NAME=qwen3.6-plus \
+    CUSTOM_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
+    CUSTOM_LLM_API_KEY=sk-8d5b80ea4ced4030a60024d9fd6f8ca2 \
+    CUSTOM_MODEL=qwen3.6-plus \
+    OPENAI_API_KEY= \
+    OPENAI_MODEL= \
+    GOOGLE_API_KEY= \
+    GOOGLE_MODEL= \
+    ANTHROPIC_API_KEY= \
+    ANTHROPIC_MODEL= \
+    OLLAMA_URL= \
+    OLLAMA_MODEL= \
+    CODEX_MODEL= \
+    PEXELS_API_KEY=PaOEBB6nNgt6TJy0e55RVfBUQNS2MqzYxJtlxsJCSQJ0eaTt0J2YWY6j \
+    IMAGE_PROVIDER=pexels \
+    EXTENDED_REASONING= \
+    TOOL_CALLS= \
+    WEB_GROUNDING= \
+    DISABLE_ANONYMOUS_TRACKING=true \
+    COMFYUI_URL= \
+    COMFYUI_WORKFLOW= \
+    CAN_CHANGE_KEYS=true \
+    DISABLE_IMAGE_GENERATION=false \
+    SEED_KEY=1eb7f188-fe2e-4bc4-8e78-39eb16f500b3 \
+    DASHSCOPE_API_KEY=sk-8d5b80ea4ced4030a60024d9fd6f8ca2 \
+    DISABLE_THINKING=true \
+    DATABASE_URL=sqlite:///./presenton.db \
+    CODEX_ACCESS_TOKEN= \
+    CODEX_REFRESH_TOKEN= \
+    CODEX_TOKEN_EXPIRES= \
+    CODEX_ACCOUNT_ID= \
+    USE_CUSTOM_URL= \
+    PIXABAY_API_KEY= \
+    DALL_E_3_QUALITY= \
+    GPT_IMAGE_1_5_QUALITY= \
+    MIGRATE_DATABASE_ON_STARTUP=true
+
+RUN curl -fsSL https://ollama.com/install.sh | sh
+
+RUN pip install alembic aiohttp aiomysql aiosqlite asyncpg fastapi[standard] \
+    pathvalidate pdfplumber chromadb sqlmodel \
+    anthropic google-genai openai fastmcp dirtyjson && \
+    pip install docling --extra-index-url https://download.pytorch.org/whl/cpu
+
+WORKDIR /app/servers/nextjs
+COPY servers/nextjs/package.json servers/nextjs/package-lock.json ./
+RUN npm config set registry https://registry.npmmirror.com && \
+    npm ci --prefer-offline && \
+    npm cache clean --force
+
+COPY servers/nextjs/ /app/servers/nextjs/
+
+WORKDIR /app/servers/nextjs
+RUN npm run build
+
+WORKDIR /app
+
+COPY servers/fastapi/ ./servers/fastapi/
+COPY start.js LICENSE NOTICE ./
+COPY nginx.conf /etc/nginx/nginx.conf
+
+EXPOSE 80
+
+CMD ["node", "/app/start.js"]

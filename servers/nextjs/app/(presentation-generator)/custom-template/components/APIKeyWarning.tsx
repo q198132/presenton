@@ -8,11 +8,10 @@ export const APIKeyWarning: React.FC = () => {
       <div className="flex items-center justify-center aspect-video mx-auto px-6">
         <div className="text-center space-y-2 my-6 bg-white p-10 rounded-lg shadow-lg">
           <h1 className="text-xl font-bold text-gray-900">
-            Please add "GOOGLE_API_KEY" to enable template creation via AI.
+            请配置 LLM_API_KEY 以启用 AI 模板创建功能
           </h1>
-          <h1 className="text-xl font-bold text-gray-900">Please add your OpenAI API Key to process the layout</h1>
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-            This feature requires an OpenAI model GPT-5. Configure your key in settings or via environment variables.
+            支持 DashScope Qwen、OpenAI GPT 等多种模型。请在设置或环境变量中配置 LLM_API_KEY。
           </p>
         </div>
       </div>

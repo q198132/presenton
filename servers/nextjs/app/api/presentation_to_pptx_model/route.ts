@@ -130,13 +130,25 @@ async function postProcessSlidesAttributes(
   screenshotsDir: string,
   speakerNotes: string[]
 ) {
+  // 幻灯片基准尺寸（Puppeteer 视口宽高）
+  const slideWidth = 1280;
+  const slideHeight = 720;
+  const slideArea = slideWidth * slideHeight;
+
   for (const [index, slideAttributes] of slidesAttributes.entries()) {
     for (const element of slideAttributes.elements) {
       if (element.should_screenshot) {
         const screenshotPath = await screenshotElement(element, screenshotsDir);
         element.imageSrc = screenshotPath;
         element.should_screenshot = false;
-        element.objectFit = "cover";
+
+        // 智能选择 objectFit：大面积元素（占幻灯片 >30%）用 cover 保持填充，
+        // 小面积元素（图标/Logo/SVG）用 contain 保持原始比例不裁剪
+        const elWidth = element.position?.width || 0;
+        const elHeight = element.position?.height || 0;
+        const elArea = elWidth * elHeight;
+        const areaRatio = elArea / slideArea;
+        element.objectFit = areaRatio > 0.3 ? "cover" : "contain";
         element.element = undefined;
       }
     }
@@ -224,10 +236,12 @@ const convertSvgToPng = async (element_attibutes: ElementAttributes) => {
     })) || "";
 
   const svgBuffer = Buffer.from(svgHtml);
+  // 使用 contain 模式保持 SVG 原比例，透明背景防止裁剪
   const pngBuffer = await sharp(svgBuffer)
     .resize(
       Math.round(element_attibutes.position!.width!),
-      Math.round(element_attibutes.position!.height!)
+      Math.round(element_attibutes.position!.height!),
+      { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }
     )
     .toFormat("png")
     .toBuffer();
@@ -267,6 +281,194 @@ async function getSpeakerNotes(slides_wrapper: ElementHandle<Element>) {
       (el) => el.getAttribute("data-speaker-note") || ""
     );
   });
+}
+
+// 去重：移除父子元素文本内容相同且位置高度重叠的重复项
+// 典型场景：编号 "1" 同时被父容器和子元素提取，导致 PPT 中出现 "1 1"
+function deduplicateOverlappingTextElements(
+  results: { attributes: ElementAttributes; depth: number }[]
+): { attributes: ElementAttributes; depth: number }[] {
+  const toRemove = new Set<number>();
+
+  for (let i = 0; i < results.length; i++) {
+    if (toRemove.has(i)) continue;
+    const a = results[i];
+    const aText = a.attributes.innerText?.trim();
+    if (!aText) continue;
+
+    for (let j = i + 1; j < results.length; j++) {
+      if (toRemove.has(j)) continue;
+      const b = results[j];
+      const bText = b.attributes.innerText?.trim();
+      if (!bText) continue;
+
+      // 文本内容必须相同
+      if (aText !== bText) continue;
+
+      // 位置必须高度重叠（中心点距离 < 两者中较小尺寸的 50%）
+      const aPos = a.attributes.position;
+      const bPos = b.attributes.position;
+      if (!aPos || !bPos) continue;
+
+      const aCenterX = (aPos.left || 0) + (aPos.width || 0) / 2;
+      const aCenterY = (aPos.top || 0) + (aPos.height || 0) / 2;
+      const bCenterX = (bPos.left || 0) + (bPos.width || 0) / 2;
+      const bCenterY = (bPos.top || 0) + (bPos.height || 0) / 2;
+      const distX = Math.abs(aCenterX - bCenterX);
+      const distY = Math.abs(aCenterY - bCenterY);
+      const threshold = Math.min(aPos.width || 0, bPos.width || 0, aPos.height || 0, bPos.height || 0) * 0.5;
+
+      if (distX < Math.max(threshold, 15) && distY < Math.max(threshold, 15)) {
+        // 保留深度更大的（子元素样式更精确），移除浅层的
+        if (a.depth <= b.depth) {
+          toRemove.add(i);
+        } else {
+          toRemove.add(j);
+        }
+      }
+    }
+  }
+
+  return results.filter((_, idx) => !toRemove.has(idx));
+}
+
+// 合并垂直相邻且水平位置接近的文本元素，避免 PPTX 中重叠
+// 当合并的元素字体不同时（如粗体标题+普通正文），保留各段落的独立字体信息
+function mergeAdjacentTextElements(
+  results: { attributes: ElementAttributes; depth: number }[]
+): { attributes: ElementAttributes; depth: number }[] {
+  const merged: { attributes: ElementAttributes; depth: number }[] = [];
+  const used = new Set<number>();
+
+  // 判断是否为可合并的纯文本元素
+  const isMergeableText = (attrs: ElementAttributes) => {
+    return (
+      attrs.innerText &&
+      attrs.innerText.trim().length > 0 &&
+      !attrs.background?.color &&
+      !attrs.border?.color &&
+      !attrs.imageSrc &&
+      attrs.tagName !== "svg" &&
+      attrs.tagName !== "canvas" &&
+      attrs.tagName !== "table"
+    );
+  };
+
+  for (let i = 0; i < results.length; i++) {
+    if (used.has(i)) continue;
+
+    const current = results[i];
+    if (!isMergeableText(current.attributes)) {
+      merged.push(current);
+      continue;
+    }
+
+    const currPos = current.attributes.position;
+    if (!currPos || currPos.left === undefined || currPos.top === undefined ||
+        currPos.width === undefined || currPos.height === undefined) {
+      merged.push(current);
+      continue;
+    }
+
+    // 查找与当前元素水平位置接近且垂直相邻/重叠的可合并元素
+    const group: { attributes: ElementAttributes; depth: number }[] = [current];
+    used.add(i);
+
+    // 使用局部变量跟踪合并后的边界
+    let mergedLeft = currPos.left;
+    let mergedTop = currPos.top;
+    let mergedBottom = currPos.top + currPos.height;
+    let mergedRight = currPos.left + currPos.width;
+
+    for (let j = i + 1; j < results.length; j++) {
+      if (used.has(j)) continue;
+
+      const other = results[j];
+      if (!isMergeableText(other.attributes)) continue;
+
+      const otherPos = other.attributes.position;
+      if (!otherPos || otherPos.left === undefined || otherPos.top === undefined ||
+          otherPos.width === undefined || otherPos.height === undefined) {
+        continue;
+      }
+
+      const otherBottom = otherPos.top + otherPos.height;
+
+      // 水平重叠或非常接近（中心点差值 < 30px）
+      const currCenter = currPos.left + currPos.width / 2;
+      const otherCenter = otherPos.left + otherPos.width / 2;
+      const horizontalClose = Math.abs(currCenter - otherCenter) < 30;
+
+      // 垂直相邻或重叠（允许 20px 间距）
+      const verticalClose =
+        (otherPos.top >= mergedTop && otherPos.top <= mergedBottom + 20) ||
+        (otherPos.top < mergedBottom && otherBottom > mergedTop);
+
+      // 不再因字重/字号差异而拒绝合并——总是合并位置相邻的文本元素
+      if (horizontalClose && verticalClose) {
+        group.push(other);
+        used.add(j);
+        // 更新合并后的边界
+        mergedLeft = Math.min(mergedLeft, otherPos.left);
+        mergedTop = Math.min(mergedTop, otherPos.top);
+        mergedBottom = Math.max(mergedBottom, otherBottom);
+        mergedRight = Math.max(mergedRight, otherPos.left + otherPos.width);
+      }
+    }
+
+    if (group.length === 1) {
+      merged.push(current);
+    } else {
+      // 按垂直位置排序（从上到下），top 相同时短元素（heading）在前、长元素（body）在后
+      group.sort((a, b) => {
+        const topA = a.attributes.position?.top || 0;
+        const topB = b.attributes.position?.top || 0;
+        const topDiff = topA - topB;
+        // top 差值 ≤5px 视为同一行，用 height 做次要排序
+        if (Math.abs(topDiff) <= 5) {
+          const hA = a.attributes.position?.height || 0;
+          const hB = b.attributes.position?.height || 0;
+          return hA - hB; // 短的排前面（heading），长的排后面（body）
+        }
+        return topDiff;
+      });
+
+      // 检测组内元素字体是否完全一致
+      const fontsAreSame = group.every((g) => {
+        const f1 = group[0].attributes.font;
+        const f2 = g.attributes.font;
+        if (!f1 && !f2) return true;
+        if (!f1 || !f2) return false;
+        return f1.weight === f2.weight && f1.size === f2.size &&
+               f1.color === f2.color && f1.italic === f2.italic;
+      });
+
+      const mergedAttrs: ElementAttributes = {
+        ...group[0].attributes,
+        innerText: group.map((g) => g.attributes.innerText || "").join("\n"),
+        position: {
+          left: mergedLeft,
+          top: mergedTop,
+          width: mergedRight - mergedLeft,
+          height: mergedBottom - mergedTop,
+        },
+      };
+
+      // 字体不一致时，保留每个段落的独立字体信息（用于多段落 PPTX 输出）
+      if (!fontsAreSame) {
+        mergedAttrs.mergedParagraphs = group.map((g) => ({
+          text: g.attributes.innerText || "",
+          font: g.attributes.font ? { ...g.attributes.font } : undefined,
+          textAlign: g.attributes.textAlign,
+          lineHeight: g.attributes.lineHeight,
+        }));
+      }
+
+      merged.push({ attributes: mergedAttrs, depth: group[0].depth });
+    }
+  }
+
+  return merged;
 }
 
 async function getAllChildElementsAttributes({
@@ -386,7 +588,17 @@ async function getAllChildElementsAttributes({
       attributes.element = childElementHandle;
     }
 
-    allResults.push({ attributes, depth });
+    // 跳过没有视觉属性的纯容器元素
+    const hasBackground = attributes.background && attributes.background.color;
+    const hasBorder = attributes.border && attributes.border.color;
+    const hasShadow = attributes.shadow && attributes.shadow.color;
+    const hasText = attributes.innerText && attributes.innerText.trim().length > 0;
+    const hasImage = attributes.imageSrc;
+    const isSpecialElement = attributes.tagName === "svg" || attributes.tagName === "canvas" || attributes.tagName === "table";
+
+    if (hasBackground || hasBorder || hasShadow || hasText || hasImage || isSpecialElement) {
+      allResults.push({ attributes, depth });
+    }
 
     // If the element is a canvas, or table, we don't need to go deeper
     if (attributes.should_screenshot && attributes.tagName !== "svg") {
@@ -457,21 +669,41 @@ async function getAllChildElementsAttributes({
             hasBackground || hasBorder || hasShadow || hasText;
           const hasSpecialContent = hasImage || isSvg || isCanvas || isTable;
 
-          return (hasVisualProperties && !occupiesRoot) || hasSpecialContent;
+          // 修复：允许纯文本容器通过，避免导出时内容丢失
+          // 原逻辑 `(hasVisualProperties && !occupiesRoot)` 会过滤掉占据全屏且仅有文本的容器
+          return hasVisualProperties || hasSpecialContent;
         })
       : allResults;
 
   if (depth === 0) {
-    const sortedElements = filteredResults
+    // 去重：移除父子元素文本内容相同且位置高度重叠的重复项（如"1 1"编号问题）
+    const dedupedResults = deduplicateOverlappingTextElements(filteredResults);
+    // 合并垂直相邻且水平位置接近的文本元素，避免重叠
+    const mergedResults = mergeAdjacentTextElements(dedupedResults);
+
+    const sortedElements = mergedResults
       .sort((a, b) => {
         const zIndexA = a.attributes.zIndex || 0;
         const zIndexB = b.attributes.zIndex || 0;
 
         if (zIndexA === zIndexB) {
+          // z-index 相同时，先按 DOM 深度排序（浅层先绘制）
+          if (a.depth === b.depth) {
+            // 深度相同时，按页面物理位置排序（上→下、左→右）
+            const topA = a.attributes.position?.top || 0;
+            const topB = b.attributes.position?.top || 0;
+            if (Math.abs(topA - topB) > 5) {
+              return topA - topB;
+            }
+            const leftA = a.attributes.position?.left || 0;
+            const leftB = b.attributes.position?.left || 0;
+            return leftA - leftB;
+          }
           return a.depth - b.depth;
         }
 
-        return zIndexB - zIndexA;
+        // 升序排列：低 z-index 先绘制（底层），高 z-index 后绘制（顶层）
+        return zIndexA - zIndexB;
       })
       .map(({ attributes }) => {
         if (
@@ -488,8 +720,29 @@ async function getAllChildElementsAttributes({
         return attributes;
       });
 
+    // 后处理：将大面积无内容背景矩形强制移到数组最前面（PPT z-order 最底层）
+    // 修复 Slide 4/7 等页面中全尺寸白色矩形覆盖内容的空白页问题
+    const rootArea = (rootRect!.width) * (rootRect!.height);
+    const bgThreshold = rootArea * 0.5; // 面积 > 50% 视为背景
+    const backgroundShapes: ElementAttributes[] = [];
+    const foregroundShapes: ElementAttributes[] = [];
+    for (const el of sortedElements) {
+      const pos = el.position;
+      const elArea = (pos?.width || 0) * (pos?.height || 0);
+      const hasText = el.innerText && el.innerText.trim().length > 0;
+      const hasImage = el.imageSrc;
+      const isBgOnly = elArea > bgThreshold && !hasText && !hasImage &&
+        el.tagName !== "svg" && el.tagName !== "canvas" && el.tagName !== "table";
+      if (isBgOnly) {
+        backgroundShapes.push(el);
+      } else {
+        foregroundShapes.push(el);
+      }
+    }
+    const reorderedElements = [...backgroundShapes, ...foregroundShapes];
+
     return {
-      elements: sortedElements,
+      elements: reorderedElements,
       backgroundColor,
     };
   } else {
@@ -589,13 +842,66 @@ async function getElementAttributes(
       return true;
     }
 
+    // 检查元素是否只包含文本和行内格式化元素（非结构性元素）
+    function hasOnlyTextAndInlineElements(el: Element): boolean {
+      const children = el.children;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        const tag = child.tagName.toLowerCase();
+        // 允许的格式化元素
+        if (["strong", "b", "em", "i", "u", "s", "code", "span", "a", "br"].includes(tag)) {
+          // 递归检查：格式化元素内部也不能有结构性元素
+          if (!hasOnlyTextAndInlineElements(child)) {
+            return false;
+          }
+        } else {
+          // 遇到结构性元素（div, p, ul, li, section, article 等），返回 false
+          return false;
+        }
+      }
+      return true;
+    }
+
+    // 提取文本内容：智能处理嵌套结构
+    function extractInnerText(el: Element): string | undefined {
+      // 只有直接文本节点，直接返回
+      if (hasOnlyTextNodes(el)) {
+        const text = el.textContent?.trim();
+        return text && text.length > 0 ? text : undefined;
+      }
+      // 包含格式化元素但没有结构性元素（如 <strong>, <em>, <span>），提取完整文本
+      if (hasOnlyTextAndInlineElements(el)) {
+        const text = el.textContent?.trim();
+        return text && text.length > 0 ? text : undefined;
+      }
+      // 包含结构性元素（div, p, section 等），检查是否有直接文本内容
+      // 如果有直接文本 + 子元素混合，只返回直接文本（避免与子元素重复）
+      let directText = "";
+      for (const child of el.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          const text = child.textContent?.trim();
+          if (text) directText += text + " ";
+        }
+      }
+      directText = directText.trim();
+      // 如果有直接文本，返回直接文本；否则返回 undefined（由子元素提供）
+      return directText.length > 0 ? directText : undefined;
+    }
+
     function parsePosition(el: Element) {
       const rect = el.getBoundingClientRect();
+      const htmlEl = el as HTMLElement;
+      // 使用 scrollWidth/scrollHeight 防止 overflow 文本被截断
+      // 对于 Logo 文字等可能溢出容器的元素，确保宽高包含完整内容
+      const rectWidth = isFinite(rect.width) ? rect.width : 0;
+      const rectHeight = isFinite(rect.height) ? rect.height : 0;
+      const scrollW = htmlEl.scrollWidth || 0;
+      const scrollH = htmlEl.scrollHeight || 0;
       return {
         left: isFinite(rect.left) ? rect.left : 0,
         top: isFinite(rect.top) ? rect.top : 0,
-        width: isFinite(rect.width) ? rect.width : 0,
-        height: isFinite(rect.height) ? rect.height : 0,
+        width: Math.max(rectWidth, scrollW),
+        height: Math.max(rectHeight, scrollH),
       };
     }
 
@@ -639,10 +945,14 @@ async function getElementAttributes(
         return undefined;
       }
 
+      // 解析 border-style（solid/dashed/dotted/double/none）
+      const borderStyle = computedStyles.borderStyle as 'solid' | 'dashed' | 'dotted' | 'double' | 'none' | undefined;
+
       const border = {
         color: borderColorResult.hex,
         width: isNaN(borderWidth) ? undefined : borderWidth,
         opacity: borderColorResult.opacity,
+        style: (borderStyle && borderStyle !== 'none' && borderStyle !== 'solid') ? borderStyle : undefined,
       };
 
       // Return undefined if border has no meaningful values
@@ -1024,12 +1334,29 @@ async function getElementAttributes(
     }
 
     function parseShape(el: Element, borderRadiusValue: number[] | undefined) {
-      if (el.tagName.toLowerCase() === "img") {
-        return borderRadiusValue &&
-          borderRadiusValue.length === 4 &&
-          borderRadiusValue.every((radius: number) => radius === 50)
-          ? "circle"
-          : "rectangle";
+      // 支持任何元素类型（不仅是 img），检测圆形/椭圆形形状
+      if (borderRadiusValue && borderRadiusValue.length === 4) {
+        const rect = el.getBoundingClientRect();
+        const width = rect.width;
+        const height = rect.height;
+        if (width > 0 && height > 0) {
+          // 检查是否所有角的 borderRadius 都达到宽高的一半（即圆形/椭圆形）
+          // 使用 45% 作为阈值（允许轻微偏差）
+          const minRadius = Math.min(width, height) * 0.45;
+          const isAllRounded = borderRadiusValue.every(
+            (radius) => radius >= minRadius
+          );
+          if (isAllRounded) {
+            return "circle";
+          }
+          // 检查是否有部分角是圆角（用于半圆等形状）
+          const hasPartialRounding = borderRadiusValue.some(
+            (radius) => radius >= minRadius
+          );
+          if (hasPartialRounding) {
+            return "circle"; // 标记为需要圆角处理
+          }
+        }
       }
       return undefined;
     }
@@ -1121,9 +1448,8 @@ async function getElementAttributes(
 
       const padding = parsePadding(computedStyles);
 
-      const innerText = hasOnlyTextNodes(el)
-        ? el.textContent || undefined
-        : undefined;
+      // 智能提取文本内容：支持包含 <strong>/<em> 等格式标记的纯文本
+      const innerText = extractInnerText(el);
 
       const zIndex = parseInt(computedStyles.zIndex);
       const zIndexValue = isNaN(zIndex) ? 0 : zIndex;

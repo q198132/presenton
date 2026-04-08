@@ -182,7 +182,7 @@ function convertToAutoShapeBox(element: ElementAttributes): PptxAutoShapeBoxMode
     text: element.innerText
   }] : undefined;
 
-  const shapeType = element.borderRadius ? PptxShapeType.ROUNDED_RECTANGLE : PptxShapeType.RECTANGLE;
+  const shapeType = element.shape === "circle" ? PptxShapeType.OVAL : (element.borderRadius ? PptxShapeType.ROUNDED_RECTANGLE : PptxShapeType.RECTANGLE);
 
   let borderRadius = undefined;
   for (const eachCornerRadius of element.borderRadius ?? []) {

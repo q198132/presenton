@@ -109,6 +109,14 @@ def get_comfyui_workflow_env():
     return os.getenv("COMFYUI_WORKFLOW")
 
 
+def get_seed_key_env():
+    return os.getenv("SEED_KEY")
+
+
+def get_dashscope_api_key_env():
+    return os.getenv("DASHSCOPE_API_KEY")
+
+
 # Dalle 3 Quality
 def get_dall_e_3_quality_env():
     return os.getenv("DALL_E_3_QUALITY")
