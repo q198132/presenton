@@ -305,6 +305,11 @@ function deduplicateOverlappingTextElements(
       // 文本内容必须相同
       if (aText !== bText) continue;
 
+      // 如果其中一个带背景色（如蓝色编号方块），不去重——它是视觉徽章而非文本重复
+      const aHasBg = a.attributes.background && a.attributes.background.color;
+      const bHasBg = b.attributes.background && b.attributes.background.color;
+      if (aHasBg || bHasBg) continue;
+
       // 位置必须高度重叠（中心点距离 < 两者中较小尺寸的 50%）
       const aPos = a.attributes.position;
       const bPos = b.attributes.position;
